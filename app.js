@@ -42,13 +42,13 @@ async function sendDiscordNotification(url, isAlive, detail = '') {
 
   // 디스코드에 더 시각적이고 직관적인 정보를 전달하기 위해 Rich Embed 형식으로 메시지를 구성했습니다.
   const color = isAlive ? 3066993 : 15158332; // 초록색(정상 복구) / 빨간색(장애 발생)
-  const statusEmoji = isAlive ? '✅ [정상 작동]' : '🚨 [장애 발생]';
+  const statusEmoji = isAlive ? '✅ [복구 완료]' : '🚨 [장애 발생]';
   const timeString = new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
 
   const embedMessage = {
     embeds: [
       {
-        title: `${statusEmoji} 사이트 상태 점검 보고`,
+        title: `${statusEmoji} 사이트 상태 변경 감지`,
         color: color,
         fields: [
           { name: '대상 URL', value: url, inline: false },
@@ -123,12 +123,16 @@ async function checkSite(url) {
     currentState.responseTimeMs = Date.now() - startTime;
   }
 
-  // 매번 점검 결과를 디스코드로 전송합니다. (10분 주기 구동 시 항상 확인 가능하도록 설정)
-  console.log(`[Check Result] ${url} is ${currentState.isAlive ? 'UP' : 'DOWN'}. Response: ${currentState.responseTimeMs}ms`);
-  const detailMsg = currentState.isAlive 
-    ? `응답 시간: ${currentState.responseTimeMs}ms (HTTP ${currentState.statusCode})`
-    : currentState.errorMessage;
-  await sendDiscordNotification(url, currentState.isAlive, detailMsg);
+  // 상태가 정상에서 비정상으로, 혹은 비정상에서 정상으로 변할 때만 알림을 보냅니다. (중복 전송 방지)
+  if (previousState.isAlive && !currentState.isAlive) {
+    // 정상 -> 장애
+    console.log(`[Status Changed] ${url} is DOWN. Detail: ${currentState.errorMessage}`);
+    await sendDiscordNotification(url, false, currentState.errorMessage);
+  } else if (!previousState.isAlive && currentState.isAlive) {
+    // 장애 -> 정상 복구
+    console.log(`[Status Changed] ${url} is UP. Recovery Time: ${currentState.responseTimeMs}ms`);
+    await sendDiscordNotification(url, true, `응답 시간: ${currentState.responseTimeMs}ms (HTTP ${currentState.statusCode})`);
+  }
 
   // 최신 상태를 메모리에 업데이트합니다.
   sitesState[url] = currentState;
